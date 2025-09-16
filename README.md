@@ -5,6 +5,7 @@ A decentralized prediction market smart contract built on Stacks blockchain usin
 ## 🚀 Features
 
 - 🎯 **Binary Prediction Markets**: Create markets with yes/no outcomes
+- 🏷️ **Market Categories**: Organize markets into discoverable categories
 - 💰 **Dynamic Odds**: Odds adjust based on betting volume
 - ⏰ **Time-based Resolution**: Markets automatically become resolvable after end time
 - 🏆 **Winner-takes-all Payouts**: Winners split the prize pool proportionally
@@ -15,12 +16,22 @@ A decentralized prediction market smart contract built on Stacks blockchain usin
 
 ### Public Functions
 
+#### `create-category`
+Create a new market category
+```clarity
+(create-category "Crypto" "Cryptocurrency prediction markets")
+```
+- `name`: Category name (max 64 characters)
+- `description`: Category description (max 256 characters)  
+- Returns: Category ID
+
 #### `create-market`
 Create a new prediction market
 ```clarity
-(create-market "Will Bitcoin reach $100k by end of 2024?" u144)
+(create-market "Will Bitcoin reach $100k by end of 2024?" u1 u144)
 ```
 - `question`: Market question (max 256 characters)
+- `category-id`: ID of the market category
 - `duration`: Market duration in blocks
 - Returns: Market ID
 
@@ -85,15 +96,38 @@ Calculate potential payout for a bet
 (get-potential-payout u1 true u1000000)
 ```
 
-## 🎮 How to Use
-
-### 1. Creating a Market 🏗️
-```bash
-clarinet console
-(contract-call? .prediction-market-contract create-market "Will it rain tomorrow?" u144)
+#### `get-category`
+Get category details
+```clarity
+(get-category u1)
 ```
 
-### 2. Placing Bets 🎲
+#### `get-markets-by-category`
+Get markets in a specific category
+```clarity
+(get-markets-by-category u1 u5)
+```
+
+#### `get-category-stats`
+Get category statistics
+```clarity
+(get-category-stats u1)
+```
+
+## 🎮 How to Use
+
+### 1. Creating a Category 🏷️
+```bash
+clarinet console
+(contract-call? .prediction-market-contract create-category "Weather" "Weather prediction markets")
+```
+
+### 2. Creating a Market 🏗️
+```bash
+(contract-call? .prediction-market-contract create-market "Will it rain tomorrow?" u1 u144)
+```
+
+### 3. Placing Bets 🎲
 ```bash
 # Bet 1 STX on YES
 (contract-call? .prediction-market-contract place-bet u1 true u1000000)
@@ -102,13 +136,13 @@ clarinet console
 (contract-call? .prediction-market-contract place-bet u1 false u500000)
 ```
 
-### 3. Resolving Markets ⚖️
+### 4. Resolving Markets ⚖️
 After the market end time:
 ```bash
 (contract-call? .prediction-market-contract resolve-market u1 true)
 ```
 
-### 4. Claiming Winnings 💎
+### 5. Claiming Winnings 💎
 ```bash
 (contract-call? .prediction-market-contract claim-winnings u1)
 ```
@@ -122,11 +156,12 @@ clarinet test
 
 ## 📊 Market Lifecycle
 
-1. **Creation** 🆕: Market creator sets question and duration
-2. **Betting Phase** 🎯: Users place bets, odds adjust dynamically  
-3. **Resolution Window** ⏱️: After end time, market can be resolved
-4. **Payout Phase** 💰: Winners claim proportional shares of prize pool
-5. **Emergency Window** 🚨: If unresolved after 1 week, users can withdraw
+1. **Category Creation** 🏷️: Create categories for market organization
+2. **Market Creation** 🆕: Market creator sets question, category, and duration
+3. **Betting Phase** 🎯: Users place bets, odds adjust dynamically  
+4. **Resolution Window** ⏱️: After end time, market can be resolved
+5. **Payout Phase** 💰: Winners claim proportional shares of prize pool
+6. **Emergency Window** 🚨: If unresolved after 1 week, users can withdraw
 
 ## 💡 Key Concepts
 

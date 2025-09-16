@@ -15,10 +15,12 @@
 
 (define-data-var market-counter uint u0)
 (define-data-var contract-fee-rate uint u250)
+(define-data-var category-counter uint u0)
 
 (define-map markets uint {
     creator: principal,
     question: (string-ascii 256),
+    category-id: uint,
     end-time: uint,
     resolution-time: uint,
     resolved: bool,
@@ -28,6 +30,15 @@
     fee-collected: uint
 })
 
+(define-map categories uint {
+    name: (string-ascii 64),
+    description: (string-ascii 256),
+    creator: principal,
+    market-count: uint
+})
+
+(define-map category-markets {category-id: uint, market-id: uint} bool)
+
 (define-map positions {market-id: uint, user: principal} {
     yes-amount: uint,
     no-amount: uint
@@ -35,12 +46,25 @@
 
 (define-map user-claimable {market-id: uint, user: principal} uint)
 
-(define-public (create-market (question (string-ascii 256)) (duration uint))
+(define-public (create-category (name (string-ascii 64)) (description (string-ascii 256)))
+    (let ((category-id (+ (var-get category-counter) u1)))
+        (map-set categories category-id {
+            name: name,
+            description: description,
+            creator: tx-sender,
+            market-count: u0
+        })
+        (var-set category-counter category-id)
+        (ok category-id)))
+
+(define-public (create-market (question (string-ascii 256)) (category-id uint) (duration uint))
     (let ((market-id (+ (var-get market-counter) u1))
           (end-time (+ burn-block-height duration)))
+        (asserts! (is-some (map-get? categories category-id)) ERR_MARKET_NOT_FOUND)
         (map-set markets market-id {
             creator: tx-sender,
             question: question,
+            category-id: category-id,
             end-time: end-time,
             resolution-time: (+ end-time u144),
             resolved: false,
@@ -49,6 +73,12 @@
             total-no-amount: u0,
             fee-collected: u0
         })
+        (map-set category-markets {category-id: category-id, market-id: market-id} true)
+        (match (map-get? categories category-id)
+            category-data
+                (map-set categories category-id 
+                    (merge category-data {market-count: (+ (get market-count category-data) u1)}))
+            false)
         (var-set market-counter market-id)
         (ok market-id)))
 
@@ -243,3 +273,47 @@
                 (ok u0)
                 (ok (- (get resolution-time market-data) burn-block-height)))
         ERR_MARKET_NOT_FOUND))
+
+(define-read-only (get-category (category-id uint))
+    (map-get? categories category-id))
+
+(define-read-only (get-all-categories)
+    (let ((category-count (var-get category-counter)))
+        (ok (map get-category-info (list u1 u2 u3 u4 u5 u6 u7 u8 u9 u10)))))
+
+(define-private (get-category-info (category-id uint))
+    (if (<= category-id (var-get category-counter))
+        (map-get? categories category-id)
+        none))
+
+(define-read-only (get-markets-by-category (category-id uint) (limit uint))
+    (ok (list 
+        (get-market-in-category category-id u1)
+        (get-market-in-category category-id u2)
+        (get-market-in-category category-id u3)
+        (get-market-in-category category-id u4)
+        (get-market-in-category category-id u5))))
+
+(define-private (get-market-in-category (target-category uint) (market-id uint))
+    (if (<= market-id (var-get market-counter))
+        (match (map-get? markets market-id)
+            market-data
+                (if (is-eq (get category-id market-data) target-category)
+                    (some market-data)
+                    none)
+            none)
+        none))
+
+(define-read-only (get-category-stats (category-id uint))
+    (match (map-get? categories category-id)
+        category-data
+            (ok {
+                name: (get name category-data),
+                description: (get description category-data),
+                market-count: (get market-count category-data),
+                creator: (get creator category-data)
+            })
+        ERR_MARKET_NOT_FOUND))
+
+(define-read-only (get-total-categories)
+    (ok (var-get category-counter)))
