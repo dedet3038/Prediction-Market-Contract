@@ -12,6 +12,7 @@
 (define-constant ERR_NO_POSITION (err u107))
 (define-constant ERR_MARKET_STILL_ACTIVE (err u108))
 (define-constant ERR_INVALID_AMOUNT (err u109))
+(define-constant ERR_MARKET_VALID (err u110))
 
 (define-data-var market-counter uint u0)
 (define-data-var contract-fee-rate uint u250)
@@ -135,6 +136,15 @@
             (try! (as-contract (stx-transfer? fee-amount tx-sender CONTRACT_OWNER)))
             (ok true))))
 
+(define-public (resolve-market-invalid (market-id uint))
+    (let ((market-data (unwrap! (map-get? markets market-id) ERR_MARKET_NOT_FOUND)))
+        (asserts! (or (is-eq tx-sender (get creator market-data))
+                      (is-eq tx-sender CONTRACT_OWNER)) ERR_UNAUTHORIZED)
+        (asserts! (>= burn-block-height (get resolution-time market-data)) ERR_MARKET_STILL_ACTIVE)
+        (asserts! (not (get resolved market-data)) ERR_ALREADY_RESOLVED)
+        (map-set markets market-id (merge market-data {resolved: true, outcome: none, fee-collected: u0}))
+        (ok true)))
+
 (define-public (claim-winnings (market-id uint))
     (let ((market-data (unwrap! (map-get? markets market-id) ERR_MARKET_NOT_FOUND))
           (user-position (unwrap! (map-get? positions {market-id: market-id, user: tx-sender}) ERR_NO_POSITION)))
@@ -160,6 +170,16 @@
                     (map-delete positions {market-id: market-id, user: tx-sender})
                     (try! (as-contract (stx-transfer? user-payout tx-sender tx-sender)))
                     (ok user-payout))))))
+
+(define-public (claim-refund (market-id uint))
+    (let ((market-data (unwrap! (map-get? markets market-id) ERR_MARKET_NOT_FOUND))
+          (user-position (unwrap! (map-get? positions {market-id: market-id, user: tx-sender}) ERR_NO_POSITION)))
+        (asserts! (get resolved market-data) ERR_MARKET_NOT_RESOLVED)
+        (asserts! (is-none (get outcome market-data)) ERR_MARKET_VALID)
+        (let ((refund-amount (+ (get yes-amount user-position) (get no-amount user-position))))
+            (map-delete positions {market-id: market-id, user: tx-sender})
+            (try! (as-contract (stx-transfer? refund-amount tx-sender tx-sender)))
+            (ok refund-amount))))
 
 (define-public (emergency-withdraw (market-id uint))
     (let ((market-data (unwrap! (map-get? markets market-id) ERR_MARKET_NOT_FOUND))
