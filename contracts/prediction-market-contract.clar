@@ -469,3 +469,25 @@
 
 (define-read-only (get-total-categories)
     (ok (var-get category-counter)))
+
+(define-public (batch-place-bet (bets (list 10 {market-id: uint, outcome: bool, amount: uint})))
+    (fold batch-place-bet-iter bets (ok true)))
+
+(define-private (batch-place-bet-iter (bet {market-id: uint, outcome: bool, amount: uint}) (previous-result (response bool uint)))
+    (match previous-result
+        prev-ok
+            (place-bet (get market-id bet) (get outcome bet) (get amount bet))
+        prev-err
+            previous-result))
+
+(define-public (batch-claim-winnings (market-ids (list 10 uint)))
+    (fold batch-claim-winnings-iter market-ids (ok u0)))
+
+(define-private (batch-claim-winnings-iter (market-id uint) (previous-result (response uint uint)))
+    (match previous-result
+        total-claimed
+            (match (claim-winnings market-id)
+                claimed-amount (ok (+ total-claimed claimed-amount))
+                err-code (err err-code))
+        prev-err
+            previous-result))
