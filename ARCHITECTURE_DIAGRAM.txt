@@ -1,0 +1,279 @@
+================================================================================
+                    AMM LIQUIDITY POOL ARCHITECTURE
+================================================================================
+
+SYSTEM OVERVIEW:
+────────────────────────────────────────────────────────────────────────────
+
+                        Prediction Market Contract
+                                   │
+                    ┌──────────────┼──────────────┐
+                    │              │              │
+            ┌───────▼────────┐ ┌──▼──────────┐ ┌─▼──────────────┐
+            │  Market System │ │  Category   │ │  AMM Liquidity │
+            │                │ │  System     │ │  Pool System   │
+            │ • create-market │ │             │ │ (NEW)          │
+            │ • place-bet     │ │ • create    │ │                │
+            │ • resolve       │ │ • query     │ │ • create-pool  │
+            │ • claim         │ │             │ │ • add-liquidity│
+            └────────────────┘ └─────────────┘ │ • remove-liq   │
+                                               │ • swap-in-pool │
+                                               └────────────────┘
+
+================================================================================
+
+DATA FLOW DIAGRAM:
+────────────────────────────────────────────────────────────────────────────
+
+User Action                    Contract Function              State Update
+─────────────────────────────────────────────────────────────────────────────
+
+Create Pool
+    │
+    └──→ create-liquidity-pool
+            │
+            ├─→ Validate market exists
+            ├─→ Transfer initial liquidity
+            └─→ Create pool entry
+                    │
+                    └──→ liquidity-pools map
+                    └──→ liquidity-provider-shares map
+                    └──→ liquidity-pool-counter
+
+Add Liquidity
+    │
+    └──→ add-liquidity
+            │
+            ├─→ Validate pool exists
+            ├─→ Calculate shares
+            ├─→ Transfer liquidity
+            └─→ Update pool state
+                    │
+                    └──→ liquidity-pools map (reserves, shares)
+                    └──→ liquidity-provider-shares map
+
+Remove Liquidity
+    │
+    └──→ remove-liquidity
+            │
+            ├─→ Validate provider has shares
+            ├─→ Calculate withdrawal amounts
+            ├─→ Transfer liquidity
+            └─→ Update pool state
+                    │
+                    └──→ liquidity-pools map (reserves, shares)
+                    └──→ liquidity-provider-shares map
+
+Swap
+    │
+    └──→ swap-in-pool
+            │
+            ├─→ Validate pool exists
+            ├─→ Calculate output (x*y=k)
+            ├─→ Apply fees
+            ├─→ Check slippage
+            ├─→ Transfer input
+            ├─→ Transfer output
+            └─→ Update pool state
+                    │
+                    └──→ liquidity-pools map (reserves)
+
+================================================================================
+
+CONSTANT PRODUCT FORMULA:
+────────────────────────────────────────────────────────────────────────────
+
+Before Swap:
+    yes-reserve = X
+    no-reserve = Y
+    constant = X * Y
+
+User swaps input-amount of YES for NO:
+    fee = input-amount * fee-rate / 10000
+    input-after-fee = input-amount - fee
+    
+    new-yes-reserve = X + input-after-fee
+    output = (input-after-fee * Y) / (X + input-after-fee)
+    new-no-reserve = Y - output
+    
+    Verify: new-yes-reserve * new-no-reserve ≈ constant
+
+================================================================================
+
+LP SHARE CALCULATION:
+────────────────────────────────────────────────────────────────────────────
+
+Initial Pool Creation:
+    total-shares = initial-yes-amount + initial-no-amount
+    creator-shares = total-shares
+
+Adding Liquidity:
+    deposit-amount = yes-amount + no-amount
+    current-reserves = yes-reserve + no-reserve
+    current-shares = total-shares
+    
+    new-shares = (deposit-amount * current-shares) / current-reserves
+    provider-shares += new-shares
+    total-shares += new-shares
+
+Removing Liquidity:
+    shares-to-remove = provider's shares to burn
+    total-shares = current total shares
+    
+    yes-out = (shares-to-remove * yes-reserve) / total-shares
+    no-out = (shares-to-remove * no-reserve) / total-shares
+    
+    provider-shares -= shares-to-remove
+    total-shares -= shares-to-remove
+
+================================================================================
+
+STATE MACHINE:
+────────────────────────────────────────────────────────────────────────────
+
+                    ┌─────────────────┐
+                    │   No Pool       │
+                    │   (Initial)     │
+                    └────────┬────────┘
+                             │
+                    create-liquidity-pool
+                             │
+                    ┌────────▼────────┐
+                    │  Pool Exists    │
+                    │  (Active)       │
+                    └────────┬────────┘
+                             │
+            ┌────────────────┼────────────────┐
+            │                │                │
+      add-liquidity    swap-in-pool    remove-liquidity
+            │                │                │
+            └────────────────┼────────────────┘
+                             │
+                    ┌────────▼────────┐
+                    │  Pool Updated   │
+                    │  (Reserves)     │
+                    └─────────────────┘
+
+================================================================================
+
+FUNCTION CALL HIERARCHY:
+────────────────────────────────────────────────────────────────────────────
+
+Public Functions (User-Callable):
+    │
+    ├── create-liquidity-pool
+    │   ├── Validate market exists
+    │   ├── Transfer STX
+    │   └── Create pool entry
+    │
+    ├── add-liquidity
+    │   ├── Validate pool exists
+    │   ├── Calculate shares
+    │   ├── Transfer STX
+    │   └── Update pool state
+    │
+    ├── remove-liquidity
+    │   ├── Validate provider has shares
+    │   ├── Calculate withdrawal
+    │   ├── Transfer STX
+    │   └── Update pool state
+    │
+    └── swap-in-pool
+        ├── Validate pool exists
+        ├── Calculate output
+        ├── Apply fees
+        ├── Check slippage
+        ├── Transfer STX (in)
+        ├── Transfer STX (out)
+        └── Update pool state
+
+Read-Only Functions (Query-Only):
+    │
+    ├── get-liquidity-pool
+    │   └── Return pool state
+    │
+    ├── get-provider-shares
+    │   └── Return LP share balance
+    │
+    ├── get-pool-price
+    │   └── Calculate current price
+    │
+    └── get-swap-output
+        └── Calculate swap output
+
+================================================================================
+
+ERROR HANDLING FLOW:
+────────────────────────────────────────────────────────────────────────────
+
+Function Call
+    │
+    ├─→ Validate Inputs
+    │   ├─→ Amount > 0? → ERR_INVALID_AMOUNT
+    │   ├─→ Pool exists? → ERR_MARKET_NOT_FOUND
+    │   ├─→ Market active? → ERR_MARKET_CLOSED
+    │   └─→ Provider has shares? → ERR_NO_POSITION
+    │
+    ├─→ Execute Operation
+    │   ├─→ Transfer fails? → Error propagated
+    │   └─→ Calculation fails? → Error propagated
+    │
+    ├─→ Validate Output
+    │   ├─→ Slippage exceeded? → ERR_INSUFFICIENT_FUNDS
+    │   └─→ Insufficient balance? → ERR_INSUFFICIENT_FUNDS
+    │
+    └─→ Return Result
+        ├─→ Success: (ok value)
+        └─→ Failure: (err error-code)
+
+================================================================================
+
+INTEGRATION WITH EXISTING SYSTEM:
+────────────────────────────────────────────────────────────────────────────
+
+Existing Market System          New AMM System
+        │                              │
+        ├─ create-market              │
+        │                              │
+        ├─ place-bet ◄────────────────┤ (Alternative to place-bet)
+        │                              │
+        ├─ resolve-market             │
+        │                              │
+        ├─ claim-winnings             │
+        │                              │
+        └─ emergency-withdraw         │
+
+Key Points:
+    • AMM pools are market-specific
+    • Pools complement place-bet (don't replace)
+    • No changes to existing functions
+    • Independent operation
+
+================================================================================
+
+DEPLOYMENT CHECKLIST:
+────────────────────────────────────────────────────────────────────────────
+
+Code:
+    [✓] Implementation complete
+    [✓] Compilation successful
+    [✓] All variables defined
+    [✓] Error handling complete
+    [✓] Input validation complete
+
+Testing:
+    [ ] Unit tests written
+    [ ] Integration tests written
+    [ ] Edge cases tested
+    [ ] Performance tested
+
+Deployment:
+    [ ] Feature branch created
+    [ ] Changes committed
+    [ ] PR created
+    [ ] Code review passed
+    [ ] Testnet deployment
+    [ ] Mainnet deployment
+
+================================================================================
+
