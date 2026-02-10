@@ -13,6 +13,7 @@
 (define-constant ERR_MARKET_STILL_ACTIVE (err u108))
 (define-constant ERR_INVALID_AMOUNT (err u109))
 (define-constant ERR_MARKET_VALID (err u110))
+(define-constant ERR_INVALID_RECIPIENT (err u111))
 
 (define-data-var market-counter uint u0)
 (define-data-var contract-fee-rate uint u250)
@@ -479,6 +480,29 @@
             (place-bet (get market-id bet) (get outcome bet) (get amount bet))
         prev-err
             previous-result))
+
+(define-public (transfer-position (market-id uint) (recipient principal) (outcome bool) (amount uint))
+    (let ((market-data (unwrap! (map-get? markets market-id) ERR_MARKET_NOT_FOUND))
+          (sender-position (unwrap! (map-get? positions {market-id: market-id, user: tx-sender}) ERR_NO_POSITION))
+          (recipient-position (default-to {yes-amount: u0, no-amount: u0} 
+                                        (map-get? positions {market-id: market-id, user: recipient}))))
+        (asserts! (> amount u0) ERR_INVALID_AMOUNT)
+        (asserts! (not (is-eq tx-sender recipient)) ERR_INVALID_RECIPIENT)
+        
+        (if outcome
+            (begin
+                (asserts! (>= (get yes-amount sender-position) amount) ERR_INSUFFICIENT_FUNDS)
+                (map-set positions {market-id: market-id, user: tx-sender}
+                    (merge sender-position {yes-amount: (- (get yes-amount sender-position) amount)}))
+                (map-set positions {market-id: market-id, user: recipient}
+                    (merge recipient-position {yes-amount: (+ (get yes-amount recipient-position) amount)})))
+            (begin
+                (asserts! (>= (get no-amount sender-position) amount) ERR_INSUFFICIENT_FUNDS)
+                (map-set positions {market-id: market-id, user: tx-sender}
+                    (merge sender-position {no-amount: (- (get no-amount sender-position) amount)}))
+                (map-set positions {market-id: market-id, user: recipient}
+                    (merge recipient-position {no-amount: (+ (get no-amount recipient-position) amount)}))))
+        (ok true)))
 
 (define-public (batch-claim-winnings (market-ids (list 10 uint)))
     (fold batch-claim-winnings-iter market-ids (ok u0)))
